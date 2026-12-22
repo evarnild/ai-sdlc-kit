@@ -66,11 +66,11 @@ splits the work along that line:
 - **The architecture is kept, not hoped for.** Written principles
   (`docs/architecture.md`), a per-file size budget, a review pass for
   placement and duplication, and a KonMari step that tidies each change
-  before you read it.
+  before you approve it.
 - **The steps can run on their own.** `/auto <id>` carries an accepted
   intent from spec to a merge-ready branch, stopping only for your
-  decisions, and `/spawn` runs several intents at once in their own
-  worktrees.
+  decisions; `/drain` does that for every accepted intent; and `/spawn` runs
+  several intents at once in their own worktrees.
 - **Progress is measured.** `/grid` scores the project on six stages and
   five levels, and always reads throughput beside the revert rate.
 
@@ -117,8 +117,9 @@ node ~/.claude/skills/new-sdlc-project/scaffold.mjs invoice-bot \
 The scaffold:
 - copies the kit;
 - fills in the name, owner, date and path;
+- writes you into `maintainers.yml` (see [Maintainers](#maintainers-computers-and-holders));
 - runs `git init` on `main`;
-- runs `npm run verify` (the kit's own tests);
+- runs `npm run verify` (the kit's own tests, about two minutes);
 - makes one commit.
 
 It refuses to overwrite a folder that already exists.
@@ -129,6 +130,8 @@ It refuses to overwrite a folder that already exists.
 | `--description "..."` | one sentence for `README.md` and `CLAUDE.md` |
 | `--stack "..."` | the intended stack; §1 confirms it |
 | `--owner "..."` | name in the grid and skill metadata (default: `git config user.name`) |
+| `--handle "..."` | your handle in `maintainers.yml` (default: the owner's first name, lowercased) |
+| `--computer "..."` | this computer's label there (default: the host name) |
 | `--no-codex` | leave out `.codex/agents/` and `AGENTS.md` |
 | `--no-commit` | stage the files but don't commit |
 | `--dry-run` | show what would be filled in, and create nothing |
@@ -149,19 +152,20 @@ CLAUDE.md            context for agents: commands, how work flows, architecture
 AGENTS.md            the same for Codex
 sdlc.md              the one-page process for you
 OVERVIEW.md          a short snapshot you edit; the queue itself is generated
+maintainers.yml      who may record gates: handle, hash of the git email, computers
 REVIEW-POLICY.md     tiers, review passes, live checks, merge rules
 intents/
   README.md          types, gates, who edits what
-  _templates/        intent.md, spec.md, plan.md, metadata.yml
+  _templates/        intent.md, spec.md, plan.md, review.md, metadata.yml
 docs/architecture.md the architecture principles, Enforced or Judged; §1 fills in the layers
 docs/sdlc-grid.md    where the project stands on the L0–L4 grid
-scripts/             check-intent, blockers, size budget, queue, ship, spawn, sessions, sdlc-scan, and their tests (Node only)
+scripts/             check-intent, blockers, size budget, queue, inbox, maintainers, hold, push-branch, deliver, drain, spawn, sessions, sdlc-scan, and their tests (Node only)
 scripts/size-baseline.json  the line ceiling of every source file over 500 lines (empty at first)
-.claude/skills/      /intent /spec /build-plan /review /konmari /deliver /spawn /sessions /auto /grid
-.claude/agents/      <name>-implementer, <name>-reviewer, <name>-konmari
+.claude/skills/      /intent /spec /build-plan /review /live-check /konmari /deliver /spawn /sessions /auto /drain /grid
+.claude/agents/      <name>-implementer, <name>-reviewer, <name>-konmari, <name>-live-checker
 .claude/settings.json  hooks that log what each session is doing (for /sessions)
 .codex/agents/       the same agents for Codex
-package.json         npm scripts: verify, check:intent, size:baseline, queue, ship, spawn, sessions, sdlc:scan, test:kit
+package.json         npm scripts: verify, check:intent, size:baseline, queue, inbox, whoami, hold, push-branch, deliver, spawn, sessions, sdlc:scan, test:kit
 ```
 
 The kit's scripts need no `npm install`. Your product's stack arrives with
@@ -173,12 +177,13 @@ The kit's scripts need no `npm install`. Your product's stack arrives with
 
 | Role | Who | Does | Never does |
 | --- | --- | --- | --- |
-| **Owner** | you | accepts intents and specs, approves plans, runs live checks, approves merges | — |
-| **Coordinator** | the Claude Code session in the main checkout | runs the skills (`/intent`, `/spec`, `/build-plan`, `/review`, `/konmari`, `/spawn`, `/sessions`, `/auto`, `/grid`); records a gate when you ask; ships when you ask | merges, pushes or records gates on its own initiative |
+| **Maintainer** (the owner) | you, and anyone else in `maintainers.yml` | accepts intents and specs, approves plans, live-check results and merges | — |
+| **Coordinator** | the Claude Code session in the main checkout | runs the skills (`/intent`, `/spec`, `/build-plan`, `/review`, `/live-check`, `/konmari`, `/spawn`, `/sessions`, `/auto`, `/drain`, `/grid`); records a gate when you ask; pushes intent branches with `push-branch`; ships when you ask | merges, pushes `main` or records gates on its own initiative |
 | **Spawned session** | a Claude Code session in an intent's worktree (`/spawn`) | the implementer for that one intent; may draft its missing spec or plan | merges, works on other intents |
-| **Implementer** | the `<name>-implementer` agent, in its own branch or worktree | builds an approved plan, tests first; appends to `## Progress`; sets `status: in-review` | edits the plan, records gates (a subagent never does), touches `main`, pushes, merges |
-| **Reviewer** | the `<name>-reviewer` agent, called by `/review` | runs the passes, read-only; reports findings | modifies files (only `/review` writes `review.md`) |
+| **Implementer** | the `<name>-implementer` agent, in its own branch or worktree | builds an approved plan, tests first; appends to `## Progress`; sets `status: in-review` | edits the plan, records gates (a subagent never does), touches `main`, merges, pushes anything but its own branch (through `npm run push-branch`) |
+| **Reviewer** | the `<name>-reviewer` agent, called by `/review` | runs the passes, read-only; reports findings | modifies files (only `/review` writes `review.md` and `review-history.md`) |
 | **KonMari agent** | the `<name>-konmari` agent (Opus), called by `/konmari` or `/auto` after a review reaches attest or escalate | tidies the intent's own diff: duplication, dead code, names; writes `konmari.md` | changes behaviour, a test assertion, the spec, the plan or a gate; adds a dependency; ships |
+| **Live checker** | the `<name>-live-checker` agent, called by `/live-check` or `/auto` | runs the owed live check without having seen the diff; records evidence outside the repo | edits a tracked file, pushes, records a gate |
 
 Two rules matter more than the rest:
 
@@ -188,7 +193,9 @@ Two rules matter more than the rest:
 2. **Agents act on outward or irreversible steps only when you ask, in the
    current conversation, for that change.** This covers merging, pushing,
    deleting a branch and removing a worktree. "Go ahead" in reply to a
-   proposal counts. A standing instruction or a memory does not.
+   proposal counts. A standing instruction or a memory does not. The one
+   exception is an intent's own branch, pushed through `npm run push-branch`:
+   never forced, never `main`.
 
 ---
 
@@ -198,16 +205,17 @@ Two rules matter more than the rest:
  you               agents                         files
  ───               ──────                         ─────
  describe it  →    /intent drafts           →     intent.md, metadata.yml
- ACCEPT       ─────────────────────────────→     intent_accepted: <date>
+ ACCEPT       ─────────────────────────────→     intent_accepted: <stamp>
                    spec drafted (features)  →     spec.md
- ACCEPT       ─────────────────────────────→     spec_accepted: <date>
+ ACCEPT       ─────────────────────────────→     spec_accepted: <stamp>
                    plan drafted             →     plan.md
- APPROVE      ─────────────────────────────→     plan_approved: <date>
+ APPROVE      ─────────────────────────────→     plan_approved: <stamp>
                    implementer builds       →     code, tests, ## Progress
                    /review                  →     review.md (verdict)
                    /konmari (tidy-up)       →     konmari.md, ## KonMari check
- LIVE CHECK   ─────────────────────────────→     live_checked: <date>  (if owed)
- MERGE        ─────────────────────────────→     merge commit, merged:, status: done
+                   /live-check (if owed)    →     evidence, ## Live check result
+ APPROVE IT   ─────────────────────────────→     live_checked: <stamp>  (if owed)
+ MERGE        ─────────────────────────────→     merge commit, merged:, delivered:, status: done
 ```
 
 ### Step 1: Intent
@@ -235,7 +243,7 @@ Anything it filled in without being told is listed under **Assumptions I
 made**. Read that list.
 
 **Your gate:** if the problem statement is right and the work is worth
-doing, record `intent_accepted: <date>`. See
+doing, record `intent_accepted: <stamp>`. See
 [section 7](#7-gates-and-metadatayml) for how.
 
 What a good intent looks like:
@@ -246,7 +254,9 @@ What a good intent looks like:
 
 ### Step 2: Spec (features only)
 
-`spec.md` decides **what** gets built:
+`spec.md` decides **what** gets built. It opens with **Decisions**: the open
+questions, each with options and a recommendation, and the weak points. Answer
+those ("all recommended" is enough) and skim the rest:
 - the sources that apply;
 - numbered behaviours (B1, B2, …);
 - the interpretations of anything ambiguous;
@@ -258,11 +268,12 @@ Run `/spec <id>`. It drafts the spec against current `main`, asks only
 about the intent's open design questions, and stamps the file. Edit it until
 it's right.
 
-**Your gate:** `spec_accepted: <date>`.
+**Your gate:** `spec_accepted: <stamp>`.
 
 ### Step 3: Plan
 
-`plan.md` decides **how** it will be built:
+`plan.md` decides **how** it will be built. It too opens with **Decisions**:
+the gaps it found, each with a recommendation. Then:
 - the goal and the risks;
 - **Verified against the codebase**: every file and symbol the plan relies
   on, re-read on current `main`;
@@ -277,7 +288,7 @@ it's right.
 Run `/build-plan <id>`. It has no question round: a question at plan time
 means the spec (or a fix's intent) is incomplete, so it stops and says so.
 
-**Your gate:** `plan_approved: <date>`. No code before this. `check:intent`
+**Your gate:** `plan_approved: <stamp>`. No code before this. `check:intent`
 fails a change whose code came first.
 
 If the plan finds a hard prerequisite (this cannot be built correctly until
@@ -318,7 +329,7 @@ See [section 9](#9-review-tiers-passes-verdicts).
 | --- | --- | --- |
 | `rework` | something must change | the implementer fixes it, then `/review` again (round 2, 3, …) |
 | `attest` | no findings that need rework | read the report; merge if you agree |
-| `escalate` | the tier is Reviewed | read the report **and the diff**, then merge |
+| `escalate` | the tier is Reviewed | read the report, including `## Read before approving`, then merge; read the diff only if the header says `diff-read: needed` |
 
 ### Step 5a: KonMari (feature, fix, refactor)
 
@@ -328,15 +339,15 @@ duplication inside the diff and with code it copies, dead code, names that
 differ from their neighbours. Behaviour doesn't change. The coordinator
 re-runs `verify`, `check:intent` and the mutants the review killed, and
 reverts the tidy-up if anything fails. It is not a review round and never
-stops the run. Your diff read and the live check then cover the tidied code.
+stops the run. The live check and your reading then cover the tidied code.
 See [KonMari](#konmari-tidying-a-reviewed-change).
 
 ### Step 6: Live check (when owed)
 
-If the report says `live-check: owed`, its `## Live check` section tells you
-exactly what to run and what you should see. Do it yourself, then record
-`live_checked: <date>`, or tell Claude you ran it and ask it to record the
-date. See [section 10](#10-live-checks).
+If the report says `live-check: owed`, run `/live-check <id>` (`/auto` does it
+for you). A fresh agent does the steps and records evidence, and you get a
+private page. Look at it, do any `owner only` steps, and say you approve;
+`live_checked: <stamp>` is then recorded. See [section 10](#10-live-checks).
 
 ### Step 7: Merge
 
@@ -351,9 +362,10 @@ merging, it checks three things and refuses if any fails:
 Then it:
 1. merges with `--no-ff`;
 2. runs `verify` on `main`;
-3. sets `merged:` and `status: done`;
+3. sets `merged:`, `delivered:` and `status: done`;
 4. pushes, if there is a remote;
-5. removes the intent's worktree and branch.
+5. removes the intent's worktree, its branch (also on `origin`) and its
+   live-check evidence folder.
 
 See [section 11](#11-merging).
 
@@ -397,15 +409,17 @@ library.
 ```yaml
 id: 4
 slug: german-replies
+holder: ada@desk         # the computer doing the work
 type: fix
 status: in-progress      # draft | accepted | in-progress | in-review | done | abandoned | deferred
 title: Reply in the invoice's language
 review_tier:             # empty = path table decides; set only to raise (attested | reviewed)
-intent_accepted: 2026-10-20
+intent_accepted: 2026-10-20T08:12Z ada@desk
 spec_accepted:           # feature only
-plan_approved: 2026-10-21
+plan_approved: 2026-10-21T14:05Z by-agent ada@desk
 live_checked:            # only when review.md says live-check: owed
 merged:
+delivered:               # written by /deliver: when, and who asked
 konmari:                 # empty, or skip (your words in a comment); not a gate
 auto_authorized:         # /auto only; not a gate
 auto_round:
@@ -424,12 +438,13 @@ blocked_by:              # hard prerequisites; not a gate
 | `intent_accepted` | the work is worth doing, and the problem statement is right |
 | `spec_accepted` | this is what we will build |
 | `plan_approved` | this is how; no code before this |
-| `live_checked` | I ran it myself and saw what the review said I should |
-| (merge) | I read the report (and the diff at the Reviewed tier) and take responsibility |
+| `live_checked` | I read the live-check result, did the owner-only steps, and approve it |
+| (merge) | I read the report (at the Reviewed tier, the hunks it quotes) and take responsibility |
 
-A gate counts **only when it holds a date** (`YYYY-MM-DD`): bare when you
-wrote it, or followed by `by-agent` when an agent wrote it on your request
-(`plan_approved: 2026-10-21 by-agent`). `yes`, `TBD`, `~` and `approved`
+A gate counts **only when it holds a stamp**: the UTC time to the minute and
+the person, `2026-10-20T08:12Z ada@desk` when you wrote it, or
+`2026-10-20T08:12Z by-agent ada@desk` when an agent wrote it on your request.
+The older `YYYY-MM-DD` and `YYYY-MM-DD by-agent` stay valid. `yes`, `TBD`, `~` and `approved`
 don't count, and `check:intent` FAILs them.
 
 ### Who records a gate
@@ -441,22 +456,45 @@ You can also let an agent record it for you:
   "Accept §4's intent" or "approve the plan for §4" both work, and so does
   "yes" in reply to a message that proposed recording that gate (it covers
   every gate that message named, and nothing more);
-- the agent writes today's date followed by `by-agent`, and the commit
+- the agent writes the stamp with `by-agent` and your name from
+  `npm run whoami` (never from a message), and the commit
   subject says so, for example `§4: plan approved (recorded on the owner's
   request)`;
 - a standing instruction, a memory, a `CLAUDE.local.md` brief or a request
   made in another session doesn't count. A subagent never records a gate:
   your request isn't in its conversation;
 - `/auto <id>` is a request for exactly one gate, that intent's
-  `plan_approved` (see [section 13](#13-auto-mode-auto)).
+  `plan_approved` (see [section 13](#13-auto-mode-auto)). `/drain` is the
+  same request for every accepted, unmerged intent.
 
-**`live_checked:` stays your decision.** You run the check; an agent records
-the date only after you say you ran it. An agent's own run is never the
-check.
+**`live_checked:` stays your decision.** An agent runs the steps, and that run
+is the evidence; the gate is your approval of it.
 
 Why so strict? A gate an agent records on autopilot drifts into a
 formality. You end up approving things you haven't read, and later nobody
 can tell which approvals were deliberate.
+
+### Maintainers, computers and holders
+
+`maintainers.yml` lists who may record gates, one line per git email:
+
+```yaml
+maintainers:
+  - ada    sha256:<hash of the lowercased git email>    desk,laptop
+```
+
+- The address itself is never written. The hash is not a secret: someone who
+  already knows the address can check it.
+- Each clone names its own computer once: `git config <name>.computer desk`.
+  The scaffold does this for the first clone. `npm run whoami` prints who the
+  clone is, or what is missing.
+- **To add a person or a computer**, run `npm run whoami -- --hash` in that
+  clone and add the line it prints.
+- **Any maintainer may record any gate**, in their own conversation. If another
+  person holds the intent, the agent says so and asks for a yes first.
+- **The holder** (`holder:` on `main`) is the computer doing the work. `/spawn`
+  and `/auto` refuse an intent someone else holds. `npm run hold -- <id>` takes
+  it over; `-- --check` only reports.
 
 ---
 
@@ -472,7 +510,8 @@ It verifies that:
 - the branch name carries an intent id, and its prefix matches the declared
   type;
 - `intents/<id>-*/` holds the artefacts the type needs;
-- the gates the type needs hold dates **before code changed**;
+- the gates the type needs are recorded **before code changed**, by someone
+  in `maintainers.yml`;
 - the change's **shape** fits its type (adjustment size, a fix carrying a
   test, a refactor not deleting test lines, core code changing with tests);
 - a live check the review says is owed has been recorded;
@@ -481,8 +520,8 @@ It verifies that:
 - no budgeted file grew past its ceiling in `scripts/size-baseline.json`
   without a `budget:` line in the plan;
 - `konmari:` is empty or `skip`;
-- in branch mode, inside the branch's own checkout, `review.md` and
-  `metadata.yml` have no uncommitted changes.
+- in branch mode, inside the branch's own checkout, `review.md`,
+  `review-history.md` and `metadata.yml` have no uncommitted changes.
 
 | Result | Exit | Meaning | What to do |
 | --- | --- | --- | --- |
@@ -567,7 +606,7 @@ first file that crosses 500 lines.
 | --- | --- | --- |
 | **Automated** | merge once `verify` and `check:intent` are green | `intents/**`, `docs/**`, README wording |
 | **Attested** | read the report, not the diff | most of `src/`, tests, scripts, build config |
-| **Reviewed** | read the report **and** the diff | the review policy itself, the kit's checker, agents, skills, hook settings, lint guardrails; anything that handles **model prompts, user-facing output sent without a human in between, credentials, or personal data** |
+| **Reviewed** | read the report, including the risky hunks it quotes; the diff only when `diff-read: needed` | the review policy itself, the kit's checker, agents, skills, hook settings, lint guardrails; anything that handles **model prompts, user-facing output sent without a human in between, credentials, or personal data** |
 
 Three inputs decide the tier, in order:
 1. **paths**: the highest tier any touched path asks for;
@@ -628,7 +667,7 @@ goes into `docs/architecture.md`.
 - **MEDIUM**: correct but fragile, or misleading docs.
 - **LOW**: stale docs, or something minor.
 
-Each finding that needs rework says which kind: **"Needs rework:"** when the
+Findings are numbered (F1, F2, …). Each finding that needs rework says which kind: **"Needs rework:"** when the
 spec, the plan or a test determines the fix, and **"Needs decision:"** when
 the fix picks between behaviours or changes the spec or plan.
 
@@ -637,7 +676,8 @@ end, or are left out.
 
 ### The report
 
-`review.md` starts with a machine-readable header:
+`review.md` opens with three plain lines (what changed, the verdict in words,
+what you do next), then a machine-readable header:
 
 ```
 verdict: attest | escalate | rework
@@ -647,24 +687,32 @@ round: <n>
 run: auto | manual
 sampled: no
 live-check: owed | not-needed
+diff-read: not-needed | needed — <reason>
 ```
 
-Then come the sections: Passes, Type check, Findings, Not checked, Live
-check, and Verified myself vs. taken on trust.
+Then what you need to decide: Findings, The change (in plain words), Read
+before approving, Live check and Not checked. Below a `---` line comes the
+evidence: Passes, Type check, Mutants, and Verified myself vs. taken on trust.
+
+**Read before approving** replaces reading the diff. On the Reviewed tier it
+quotes every risky hunk, says why each is right, and gives a second reading by
+a fresh reviewer that hasn't seen the report. `diff-read: needed` is for the
+rare change that can't be reviewed this way.
 
 **Read the "Not checked" section.** It lists what the review could not
 assess: behaviour that needs a live model, an external API, mutants it
 couldn't run. An empty Not-checked section is almost always wrong. This
 list is also the backlog for improving the harness.
 
-Each new round goes at the top of the same file. Earlier rounds move below
-`# Round N (history)`.
+`review.md` holds only the current round. Earlier rounds move to
+`review-history.md`, with one line each left under `## Earlier rounds`.
 
 ### Against rubber-stamping
 
-- **Sampling.** Every fifth attested manual change, and every third
-  attested `/auto` change, is marked `sampled: yes`. After the merge, you
-  read its full diff. Anything you find that the review
+- **Sampling.** Every fifth approved manual change, and every third
+  approved `/auto` change (attested and reviewed alike), is marked `sampled: yes`. After the merge, you
+  read its full diff and say what you found; the coordinator records
+  `sample-result:`. Anything you find that the review
   missed is a defect in the review: add a pass or a rule, or move the path
   to Reviewed.
 - **Quality per tier.** The scan counts follow-up fixes and reverts per
@@ -709,8 +757,8 @@ of what was just written.
 ## 10. Live checks
 
 Some behaviour only shows when the thing runs: model output on real input,
-a third-party API, a UI, a hook. A **live check** means you run it yourself
-and record that you did, before the merge.
+a third-party API, a UI, a hook. A **live check** is a run by a fresh agent
+that hasn't seen the diff, approved by you before the merge.
 
 The review sets `live-check: owed` when any of these holds:
 1. the diff touches a runtime path the project lists (§1 names the entry
@@ -723,18 +771,32 @@ The report's `## Live check` section then gives you:
 
 ```
 - owed: rule 3 — reply language depends on the live model
-- steps: make run → paste fixtures/invoice-de.txt into the console → send
+- steps:
+  1. [agent] make run → paste fixtures/invoice-de.txt into the console → send
 - you should see: the reply is in German and names the supplier
 ```
 
-Do the steps. If it works, set `live_checked: <date>` (or tell Claude you
-ran it and ask it to record the date, or say "live checked" in your `/deliver`
-message) and commit it to the branch. If it doesn't, leave the date empty and send the change back to
-rework, or open a fix intent if the defect is out of scope.
+Each step carries a tag:
+- `agent`: the agent does it and the evidence settles it;
+- `agent, owner judges`: the agent records it and you judge how it looks or
+  reads;
+- `owner only`: something only you can do, such as an interactive Claude Code
+  session, your own machine settings, or a real account.
 
-**An agent's own run is evidence, never the gate.** The reviewer may run
-the thing and report what it saw; that never fills `live_checked:`.
-`check:intent` fails until the date is there.
+`/live-check <id>` (which `/auto` runs) then:
+1. launches the `<name>-live-checker` agent with the steps and the acceptance
+   criteria, but not the diff, the plan or the review;
+2. re-runs at least two steps itself; a mismatch stops;
+3. turns a confirmed failure into a finding, which goes back to rework;
+4. publishes a private page with the evidence, commits a small copy under
+   `intents/<id>-<slug>/live-check/`, and writes `result:` into `review.md`.
+
+You look at the evidence, do the `owner only` steps and approve, for example by
+saying "live check approved" in your `/deliver` message. If something is wrong,
+leave `live_checked:` empty and say what; it goes back to rework.
+
+**The agent's run is evidence, never the gate.** `check:intent` fails until
+your approval is recorded.
 
 Once the project has an automated end-to-end suite, it may stand in for a
 live check, but only when the check is owed by the path rule alone, a named
@@ -756,7 +818,8 @@ check that failed:
    - Its `reviewed-commit` is an ancestor of the branch. A rebase since the
      review means a new round.
    - Every commit since the reviewed commit touches only that intent's
-     `review.md`, `metadata.yml` or `konmari.md`, or is a KonMari tidy-up
+     `review.md`, `review-history.md`, `metadata.yml`, `konmari.md` or
+     `live-check/` files, or is a KonMari tidy-up
      commit (or its revert) that `konmari.md` lists. A merge commit, or any
      other commit, blocks.
 2. `npm run check:intent <branch>` reports PASS, or ROUTE with the reason
@@ -766,15 +829,17 @@ check that failed:
 Then it:
 1. merges with `git merge --no-ff`;
 2. runs `npm run verify` on `main`;
-3. sets `merged: <hash>` and `status: done` in a bookkeeping commit;
+3. sets `merged: <hash>`, `delivered: <stamp>` and `status: done` in a
+   bookkeeping commit;
 4. pushes, if the repository has a remote;
-5. removes the intent's worktree and deletes its branch.
+5. removes the intent's worktree, deletes its branch (and `origin`'s copy, once
+   its tip is in `main`) and its live-check evidence folder.
 
 `/deliver <id>` does all of this as tested code (`npm run deliver`), stopping at
 the first step that fails; re-running it resumes there. `/deliver <id>
---dry-run` changes nothing and reports what would happen. If you ran the
-live check, say so in the same message ("live checked, /deliver 4"), and it
-records the date with your words. A worktree folder something still holds
+--dry-run` changes nothing and reports what would happen. If you approve
+the live-check result, say so in the same message ("live check approved,
+/deliver 4"), and it records the gate with your words. A worktree folder something still holds
 open is reported as "left for you": close it, then run
 `npm run deliver -- <id> --cleanup`.
 
@@ -796,6 +861,7 @@ npm run spawn -- <id>           # worktree ../<name>-wt/<id>-<slug> on the inten
 npm run spawn -- <id> --remove  # after merge; refuses if unmerged, dirty or holding a link
 npm run sessions                # every worktree: status, gates, ±main, dirty, session state
 npm run queue                   # every intent by status (In flight, Queued, Shipped, Stopped)
+npm run inbox                   # what waits on you, ranked, with the words that move it
 ```
 
 `/spawn <id>` refuses an intent whose `blocked_by` blockers haven't merged
@@ -813,6 +879,13 @@ sessions are behind `main` and need a rebase, and what is stale. Hooks in
 `.claude/settings.json` log each session's start, prompts (by length only,
 never their text), turn ends and notifications to
 `.git/<name>-sessions.jsonl`, which is never committed.
+
+**Two computers.** With an `origin` remote, an intent's branch is pushed while
+it is in progress: by `/spawn`, by the coordinator after each commit it makes
+there, and by the implementer after each phase. The only way is `npm run
+push-branch -- <id>`, which never forces and never touches `main`. `queue` and
+`sessions` fetch first (`--no-fetch` skips that) and show the other computer's
+intents as `elsewhere`. Without a remote, nothing is pushed.
 
 Keep it to about three sessions at once: reviews and merges are serial, so
 more mostly adds rebases.
@@ -835,7 +908,7 @@ rework, for at most three review rounds. It ends at **"ready: `/deliver
   `check:intent` and every surviving mutant itself before writing
   `review.md`. Any mismatch stops the run.
 - **It tidies before it stops.** An `attest` or `escalate` verdict first
-  runs the KonMari step, so your diff read and the live check cover the
+  runs the KonMari step, so the live check and your reading cover the
   tidied code. It doesn't use a review round, and a failed tidy-up is
   reverted rather than stopping the run.
 - **Rework or decision.** Each finding says "Needs rework:" (the spec, the
@@ -845,18 +918,32 @@ rework, for at most three review rounds. It ends at **"ready: `/deliver
 - **It waits for blockers.** Spec and plan go ahead, but it stops before
   spawning while a `blocked_by` blocker is unmerged (`blocked by <n>`) or
   the record is broken; `/auto <id>` resumes once they are cleared.
-- **It stops** for your questions, a decision, an `escalate` verdict (you
-  read the diff, then `/auto <id>` again), a spec or plan amendment, running
+- **It runs the live check** with a fresh agent, then stops for your approval
+  with the page link and the result.
+- **It stops** for your questions, a decision, an `escalate` verdict that says
+  `diff-read: needed` (read the diff, then `/auto <id>` again), a spec or plan amendment, running
   out of rounds, an owed live check, a CRITICAL finding, a red it cannot
-  trace, a re-check mismatch, a plan that exists unapproved, a blocked ship
+  trace, a re-check or live check mismatch, a rejected branch push, a plan that exists unapproved, a blocked ship
   dry-run, a worktree held by another session, or a fourth open session.
 - **Every stop is visible.** It writes `auto_round` and `auto_stopped` into
   `metadata.yml`, and `npm run sessions` and `npm run queue` show
   `auto · r<n> · <reason>`. Closing the session pauses the run; `/auto
   <id>` in a new one resumes from the recorded round.
 - **Sampling is tighter.** Reviews of auto runs say `run: auto`, and every
-  third attested one gets a post-merge full read (every fifth for manual
+  third approved one gets a post-merge full read (every fifth for manual
   runs).
+
+### Several at once: `/drain` and the inbox
+
+`/drain` (or `/drain 4 7`) runs `/auto`'s steps for every accepted, unmerged
+intent that can move, up to three at once, blockers first and one heavy step
+at a time. Your message authorises `plan_approved` for the intents accepted at
+that moment, and nothing else; one accepted later needs a new `/drain`.
+
+It ends when nothing can move, with `npm run inbox`: every intent that waits on
+you, why, and the words that move it. One message may answer several:
+"spec accepted 7, live check approved 4, /deliver 5". It never merges or
+rebases on its own, and it skips intents another person holds.
 
 ---
 
@@ -933,7 +1020,7 @@ By the time §1 merges, it should have:
     code excluded), then `npm run size:baseline -- --write`.
 
 §1 changes the review policy and the checker, so it is a Reviewed-tier
-change: read its diff.
+change: read the hunks its report quotes.
 
 ---
 
@@ -953,7 +1040,7 @@ claude  Created intents/4-reply-language/ (fix). The defect looks like it
 
 you   > accept §4's intent, then /build-plan 4
 
-claude  Recorded intent_accepted: 2026-10-20 by-agent. Plan drafted
+claude  Recorded intent_accepted: 2026-10-20T08:12Z by-agent ada@desk. Plan drafted
         in intents/4-reply-language/plan.md: 3 subtasks, the language
         detection in src/core/language.py, the prompt in
         src/prompts/reply.md. Note that the prompt path is Reviewed tier.
@@ -961,7 +1048,7 @@ claude  Recorded intent_accepted: 2026-10-20 by-agent. Plan drafted
 you   (read the plan, tweak a subtask)
 you   > approve the plan for §4 and implement it
 
-claude  Recorded plan_approved: 2026-10-20 by-agent. Branch fix/4-reply-language in a worktree;
+claude  Recorded plan_approved: 2026-10-20T09:30Z by-agent ada@desk. Branch fix/4-reply-language in a worktree;
         the implementer wrote the failing test first (red), then the fix
         (green). verify green, check:intent PASS, status: in-review.
 
@@ -969,12 +1056,17 @@ you   > /review
 
 claude  verdict: escalate · tier: reviewed (src/prompts/** is Reviewed).
         0 findings. 4 of 4 mutants killed. Not checked: the live model's
-        output. live-check: owed. Steps: make run → paste
-        fixtures/invoice-de.txt → you should see a German reply naming the
-        supplier.
+        output. live-check: owed. The prompt change is quoted under
+        "Read before approving"; second reading: agrees.
 
-you   (run it, see a German reply, read the diff)
-you   > live checked: the reply was German and named the supplier. /deliver 4
+you   > /live-check 4
+
+claude  A fresh agent ran it: make run → fixtures/invoice-de.txt → a German
+        reply naming the supplier. result: pass. I re-ran the step and got the
+        same. Page: <link>. Approve it or tell me what is wrong.
+
+you   (read the report and the page)
+you   > live check approved, /deliver 4
 
 claude  live_checked recorded with your words. Checks pass: review
         committed at the reviewed commit, check:intent PASS. Merged
@@ -992,14 +1084,20 @@ claude  live_checked recorded with your words. Checks pass: review
 | `/spec <id>` | draft a feature's spec |
 | `/build-plan <id>` | draft the plan |
 | `/review [branch]` | run the review policy and write `review.md` |
+| `/live-check <id>` | run an owed live check with a fresh agent and publish the evidence |
 | `/konmari <id>` | tidy a reviewed change; reverted if any check fails |
 | `/deliver <id> [--dry-run]` | merge a reviewed intent, bookkeep, push, clean up |
 | `/spawn <id> [--remove]` | a worktree and a session for one intent |
 | `/sessions` | what every session is doing, and what needs you |
 | `/auto <id>` | spec → plan → build → review on its own, up to "ready: /deliver" |
+| `/drain [<id> …]` | `/auto` for every accepted intent that can move |
 | `/grid` | refresh `docs/sdlc-grid.md` |
 | `npm run verify` | the one check before a change is done |
 | `npm run queue [-- --next-id]` | every intent by status, generated from `metadata.yml` |
+| `npm run inbox` | what waits on you, and the words that move it |
+| `npm run whoami [-- --hash]` | who this clone is; `--hash` prints its `maintainers.yml` line |
+| `npm run hold -- <id> [--check]` | take an intent over from another computer, or only report its holder |
+| `npm run push-branch -- <id>` | push the intent's own branch |
 | `npm run check:intent [-- <branch>]` | does this change match its intent (gates, shape, blockers, size budget)? |
 | `npm run size:baseline [-- --write]` | measure the size budget; `--write` rewrites `scripts/size-baseline.json` |
 | `npm run sdlc:scan [-- --since YYYY-MM-DD] [--json]` | the evidence for the grid |
@@ -1009,8 +1107,8 @@ Phrases the coordinator understands as explicit requests:
 - "accept §N's intent", "accept the spec for §N", "approve the plan for §N"
 - "implement §N"
 - "review §N", or `/review`
-- "/deliver N" (add "live checked" when you ran the check)
-- "/auto N"
+- "/deliver N" (add "live check approved" when you approve its result)
+- "/auto N", "/drain"
 
 ---
 
@@ -1021,7 +1119,7 @@ You're on `main` or on a branch without `<prefix>/<id>-<slug>`. That is
 expected on `main`. Work happens on intent branches.
 
 **FAIL: "Code changed before the gate was passed".**
-A gate the type needs has no date, and code already moved. Record the gate
+A gate the type needs is empty, and code already moved. Record the gate
 if you really approve, or move the code off the branch until you do.
 
 **ROUTE on a refactor that only renamed a test file.**
@@ -1031,6 +1129,11 @@ a ROUTE with a stated reason can merge.
 **FAIL: "review.md or metadata.yml has changes not committed".**
 The merge check reads git, not your disk. Commit the report and the date
 to the branch, then re-run.
+
+**"This clone has no computer name", or "This git email is not in
+maintainers.yml".**
+Run `git config <name>.computer <label>`, or add the line that `npm run whoami
+-- --hash` prints to `maintainers.yml`. A fresh clone needs this once.
 
 **FAIL: "§N is blocked by §M, which is not merged into main".**
 §M is in `blocked_by:`. Ship §M first, or, if it isn't really a hard
@@ -1042,11 +1145,11 @@ The change grew a big file. Move the new code somewhere it belongs, or add
 the ceiling in `scripts/size-baseline.json` by at most 50.
 
 **`/deliver` refuses: "changed since the reviewed commit besides …".**
-A commit arrived after the review that isn't the review, the metadata or a
-KonMari commit listed in `konmari.md`. Run a new review round.
+A commit arrived after the review that isn't the review, the metadata, the
+live-check evidence or a KonMari commit listed in `konmari.md`. Run a new review round.
 
 **`/review` says `rework`, but the only error is an owed live check.**
-That one isn't rework: the live check is yours to clear. The review notes it
+That one isn't rework: the live check is yours to approve. The review notes it
 and carries on.
 
 **The skills don't show up.**
@@ -1060,7 +1163,8 @@ about deciding, not about length.
 
 **Can an agent merge or push for me automatically?**
 No. Each merge, push, branch deletion or worktree removal needs your
-explicit request, in the current conversation, for that change. `/auto`
+explicit request, in the current conversation, for that change. The exception
+is an intent's own branch, which `npm run push-branch` pushes. `/auto`
 stops at "ready: `/deliver <id>`"; the ship is always your message.
 
 **Where did `plan.md` go?**
@@ -1088,11 +1192,11 @@ projects created afterwards.
   The unit of work, with id `§N`.
 - **Type**: feature, fix, refactor, adjustment or experiment. Decides the
   artefacts and gates.
-- **Gate**: a human decision recorded as a date in `metadata.yml`
-  (followed by `by-agent` when an agent wrote it on your request).
+- **Gate**: a human decision recorded in `metadata.yml` as a time and a person
+  (with `by-agent` when an agent wrote it on your request).
 - **Coordinator**: the Claude Code session in the main checkout. It runs
-  the skills, and is the only session that runs `/spawn`, `/review` and
-  `/auto`.
+  the skills, and is the only session that runs `/spawn`, `/review`,
+  `/live-check`, `/auto` and `/drain`.
 - **Queue**: the intents by status, generated by `npm run queue` from each
   `metadata.yml`. Nobody edits it.
 - **Tier**: how much human reading a merge needs: Automated, Attested or
@@ -1102,7 +1206,11 @@ projects created afterwards.
   the change.
 - **Mutant, killed or survived**: a deliberately broken line, and whether
   the tests noticed.
-- **Live check**: the owner running the change for real before the merge.
+- **Live check**: a fresh agent running the change for real before the merge,
+  and your approval of its evidence.
+- **Maintainer**: someone in `maintainers.yml`; may record any gate.
+- **Holder**: the `<handle>@<computer>` doing an intent's work.
+- **Inbox**: what waits on a maintainer, from `npm run inbox`.
 - **Stamp**: the `generated-by` line that marks a skill-produced file
   (evidence for L2).
 - **Follow-up fix**: a fix intent whose `follows_up:` names the intent that

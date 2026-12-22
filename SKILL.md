@@ -1,8 +1,8 @@
 ---
 name: new-sdlc-project
-description: Create a new project with the AI-native SDLC kit (intents/ with types and gates, REVIEW-POLICY.md, sdlc.md, the /intent /spec /build-plan /review /konmari /deliver /spawn /sessions /auto /grid skills, implementer, reviewer and KonMari agents for Claude and Codex, check:intent with blocked_by and a size budget, docs/architecture.md, a generated queue, sdlc:scan), git-initialised, verified and committed in one step. Use when the user wants to start a new project or repo "with the AI SDLC", "with intents and review gates", or "with the SDLC kit".
+description: Create a new project with the AI-native SDLC kit (intents/ with types and gates, REVIEW-POLICY.md, sdlc.md, the /intent /spec /build-plan /review /live-check /konmari /deliver /spawn /sessions /auto /drain /grid skills, implementer, reviewer, KonMari and live-checker agents for Claude and Codex, maintainers.yml with named gates and holders, check:intent with blocked_by and a size budget, docs/architecture.md, a generated queue, sdlc:scan), git-initialised, verified and committed in one step. Use when the user wants to start a new project or repo "with the AI SDLC", "with intents and review gates", or "with the SDLC kit".
 metadata:
-  version: 0.4.0
+  version: 0.5.0
   source: https://github.com/evarnild/ai-sdlc-kit
 ---
 
@@ -46,6 +46,8 @@ node "<this skill's folder>/scaffold.mjs" <name> [--parent <dir>] \
 Other flags:
 - `--owner "<name>"` overrides the owner, which defaults to `git config
   user.name`;
+- `--handle <h>` and `--computer <c>` name the first maintainer in
+  `maintainers.yml` (defaults: the owner's first name, and the host name);
 - `--dry-run` shows what would be filled;
 - `--no-commit` skips the commit.
 
@@ -57,7 +59,9 @@ output; don't patch the template silently.
 
 Tell the user:
 - the path and the commit hash;
-- the test count from `verify`;
+- the test count from `verify` (it takes about two minutes);
+- the `maintainer:` line, and that `maintainers.yml` holds a hash of their git
+  email, never the address. If it says none, relay the fix it names;
 - the next step: start a **new** Claude Code session in the project folder
   (its skills only load there), then run `/intent --feature` for §1 (stack
   and skeleton).
@@ -65,10 +69,13 @@ Tell the user:
 ## Keeping the template current
 
 The template is a frozen copy, last brought up to date with heraklios
-`main` on 2026-11-03 (its orchestrator UI and e2e helpers stay out: they
-need the Agent SDK or a browser stack). Port an improvement to the kit into
+`main` at `9a5fa08` (2026-12-21, after its §112). Its orchestrator UI, e2e
+helpers and Unity scripts stay out: they need the Agent SDK, a browser or a
+game engine. `/drain` runs three intents at once, not heraklios's five. Port an improvement to the kit into
 `template/` deliberately:
+- merge three ways (`git merge-file`) from that heraklios commit, so the kit's
+  stack-neutral wording survives, then update the commit above;
 - keep the placeholders;
 - run `node scaffold.mjs tmp-check --parent <a temp dir>` to prove the
   template still verifies, then delete that folder;
-- bump `version` above.
+- bump `version` above, and the version and stamps of each skill you changed.
