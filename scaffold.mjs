@@ -2,24 +2,26 @@
 // Creates a new project with the AI-native SDLC kit.
 //
 //   node scaffold.mjs <name> [--description "..."] [--stack "..."] [--owner "..."]
-//                     [--parent <dir>] [--no-codex] [--no-commit] [--dry-run]
+//                     [--handle <h>] [--computer <c>] [--parent <dir>] [--no-codex] [--no-commit] [--dry-run]
 //
 // Copies ./template into <parent>/<name> (parent defaults to the current
 // directory), fills the {{…}} placeholders, renames __NAME__ files, runs
 // `git init -b main`, runs the kit's tests (npm run verify), and makes one
 // scaffold commit. Refuses to touch a directory that already exists.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hashEmail } from './template/scripts/maintainers-lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TEMPLATE = join(HERE, 'template');
 const USAGE =
-  'usage: node scaffold.mjs <name> [--description "..."] [--stack "..."] [--owner "..."] [--parent <dir>] [--no-codex] [--no-commit] [--dry-run]';
+  'usage: node scaffold.mjs <name> [--description "..."] [--stack "..."] [--owner "..."] [--handle <h>] [--computer <c>] [--parent <dir>] [--no-codex] [--no-commit] [--dry-run]';
 
 function parseArgs(argv) {
-  const opts = { name: null, description: null, stack: null, owner: null, parent: process.cwd(), codex: true, commit: true, dryRun: false };
+  const opts = { name: null, description: null, stack: null, owner: null, handle: null, computer: null, parent: process.cwd(), codex: true, commit: true, dryRun: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const value = () => {
@@ -30,6 +32,8 @@ function parseArgs(argv) {
     if (a === '--description') opts.description = value();
     else if (a === '--stack') opts.stack = value();
     else if (a === '--owner') opts.owner = value();
+    else if (a === '--handle') opts.handle = value();
+    else if (a === '--computer') opts.computer = value();
     else if (a === '--parent') opts.parent = value();
     else if (a === '--no-codex') opts.codex = false;
     else if (a === '--no-commit') opts.commit = false;
@@ -43,6 +47,7 @@ function parseArgs(argv) {
   }
   if (!opts.name) fail(USAGE);
   if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(opts.name)) fail(`name "${opts.name}" must be kebab-case (e.g. support-agent)`);
+  for (const k of ['handle', 'computer']) if (opts[k] !== null && !/^[a-z0-9-]+$/.test(opts[k])) fail(`--${k} "${opts[k]}" must match [a-z0-9-]+`);
   return opts;
 }
 
@@ -67,6 +72,10 @@ function gitUserName() {
   }
 }
 
+/** `Zoë O'Hara` → `zoe-o-hara`: a [a-z0-9-]+ label for maintainers.yml. */
+const slug = (s) =>
+  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
 const opts = parseArgs(process.argv.slice(2));
 const target = resolve(opts.parent, opts.name);
 if (existsSync(target)) fail(`${target} already exists; pick another name or remove it yourself`);
@@ -85,9 +94,14 @@ const tokens = {
   '{{STACK_S1}}': opts.stack ? `confirm the ${opts.stack} stack` : 'choose the stack',
 };
 
+// Who the first maintainer is: a handle and this computer's label, for maintainers.yml.
+const handle = opts.handle ?? (slug(tokens['{{OWNER}}'].split(/\s+/)[0]) || 'owner');
+const computer = opts.computer ?? (slug(hostname()) || 'computer');
+
 if (opts.dryRun) {
   console.log(`would create ${target}`);
   for (const [k, v] of Object.entries(tokens)) console.log(`  ${k} = ${v}`);
+  console.log(`  maintainer = ${handle}@${computer}`);
   process.exit(0);
 }
 
@@ -114,6 +128,16 @@ try {
 const git = (...a) => execFileSync('git', a, { cwd: target, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 git('init', '-q', '-b', 'main');
 
+// The first maintainer. Only a hash of the git email is written, never the address.
+git('config', `${opts.name}.computer`, computer);
+let email = '';
+try {
+  email = git('config', '--get', 'user.email');
+} catch {
+  // unset: reported below
+}
+if (email) appendFileSync(join(target, 'maintainers.yml'), `  - ${handle}    ${hashEmail(email)}    ${computer}\n`);
+
 // One command string, no argument array: npm is a .cmd shim on Windows and needs a shell.
 const verify = spawnSync('npm run -s verify', { cwd: target, encoding: 'utf8', shell: true });
 const summary = (verify.stdout + verify.stderr).split('\n').filter((l) => /^ℹ (tests|pass|fail)/.test(l)).join(' · ');
@@ -130,10 +154,11 @@ if (opts.commit) {
       'commit', '-q', '-m',
       'Scaffold: AI-native SDLC kit\n\n' +
         'intents/ with templates and types, REVIEW-POLICY.md, sdlc.md, OVERVIEW.md,\n' +
-        'the /intent /spec /build-plan /review /deliver /spawn /sessions /auto /grid\n' +
-        'skills, implementer and reviewer agents, session hooks, check:intent, queue,\n' +
-        'ship, spawn, sessions and sdlc:scan. Stack-agnostic until §1; the kit needs\n' +
-        'only Node.',
+        'maintainers.yml, the /intent /spec /build-plan /review /live-check /konmari\n' +
+        '/deliver /spawn /sessions /auto /drain /grid skills, their agents, session\n' +
+        'hooks, and the check:intent, queue, inbox, hold, push-branch, deliver, spawn,\n' +
+        'sessions and sdlc:scan scripts. Stack-agnostic until §1; the kit needs only\n' +
+        'Node.',
     );
     commit = git('log', '--oneline', '-1');
   } catch {
@@ -144,5 +169,6 @@ if (opts.commit) {
 console.log(`created ${target}`);
 console.log(`verify: ${summary || 'green'}`);
 console.log(`commit: ${commit}`);
+console.log(`maintainer: ${email ? `${handle}@${computer}` : 'none (git user.email is not set: set it, then run npm run whoami -- --hash)'}`);
 console.log(`codex agents: ${opts.codex ? 'yes' : 'no'}`);
 console.log('next: open Claude Code in that folder and run /intent --feature for §1');
