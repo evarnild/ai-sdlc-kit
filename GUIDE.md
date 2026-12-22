@@ -20,6 +20,7 @@ disagree, the project files win.
 5. [The lifecycle, step by step](#5-the-lifecycle-step-by-step)
 6. [Types: choosing the right path](#6-types-choosing-the-right-path)
 7. [Gates and `metadata.yml`](#7-gates-and-metadatayml)
+   - [Maintainers, computers and holders](#maintainers-computers-and-holders)
 8. [`check:intent`: the type check](#8-checkintent-the-type-check)
    - [Dependencies: `blocked_by`](#dependencies-blocked_by)
    - [Architecture and the size budget](#architecture-and-the-size-budget)
@@ -29,6 +30,7 @@ disagree, the project files win.
 11. [Merging](#11-merging)
 12. [Parallel sessions](#12-parallel-sessions)
 13. [Auto mode: `/auto`](#13-auto-mode-auto)
+   - [Several at once: `/drain` and the inbox](#several-at-once-drain-and-the-inbox)
 14. [The grid and the scan](#14-the-grid-and-the-scan)
 15. [Your first intent: §1](#15-your-first-intent-1)
 16. [A worked example](#16-a-worked-example)
@@ -492,9 +494,18 @@ maintainers:
   clone and add the line it prints.
 - **Any maintainer may record any gate**, in their own conversation. If another
   person holds the intent, the agent says so and asks for a yes first.
-- **The holder** (`holder:` on `main`) is the computer doing the work. `/spawn`
-  and `/auto` refuse an intent someone else holds. `npm run hold -- <id>` takes
-  it over; `-- --check` only reports.
+- **The holder** (`holder:` on `main`) is the `<handle>@<computer>` doing the
+  work. `/intent`, `/spawn`, `/auto` and `npm run hold` write it, on `main` and
+  never on a branch. `/spawn`, `/auto` and `/drain` leave alone an intent
+  someone else holds.
+- **To take an intent over**, ask for it on the computer that will do the work:
+  `npm run hold -- <id>`. It commits the new holder on `main` and, when the
+  intent has a branch, first brings that branch up to `origin`'s copy, writes
+  the same line there and pushes it, so the other computer sees the handover.
+  `npm run hold -- <id> --check` writes nothing and says whether the intent is
+  yours, free or held by someone else.
+- `npm run sdlc:scan` flags a gate, `holder:` or `delivered:` stamp whose
+  person isn't in `maintainers.yml`.
 
 ---
 
@@ -789,11 +800,22 @@ Each step carries a tag:
 2. re-runs at least two steps itself; a mismatch stops;
 3. turns a confirmed failure into a finding, which goes back to rework;
 4. publishes a private page with the evidence, commits a small copy under
-   `intents/<id>-<slug>/live-check/`, and writes `result:` into `review.md`.
+   `intents/<id>-<slug>/live-check/` (`result.md` and a few reduced
+   screenshots, so a maintainer on another computer can read it too), and
+   writes `result:` into `review.md`.
+
+`result:` is `pass`, `fail`, or `pass pending owner` when the agent's steps
+passed but an `owner only` or `agent, owner judges` step is still yours. If the
+artifacts server isn't available, the page is a local HTML file in the
+intent's `live-check/` folder instead. The agent's raw evidence lives outside
+the repo, in `../<name>-wt/live-checks/`, and `/deliver` deletes it: copy
+anything worth keeping into `docs/` first.
 
 You look at the evidence, do the `owner only` steps and approve, for example by
-saying "live check approved" in your `/deliver` message. If something is wrong,
-leave `live_checked:` empty and say what; it goes back to rework.
+saying "live check approved" in your `/deliver` message. Any maintainer may
+approve it. If something is wrong, leave `live_checked:` empty and say what; it
+goes back to rework. If the evidence for a judged step isn't enough, say so and
+that step becomes `owner only`.
 
 **The agent's run is evidence, never the gate.** `check:intent` fails until
 your approval is recorded.
@@ -940,10 +962,21 @@ intent that can move, up to three at once, blockers first and one heavy step
 at a time. Your message authorises `plan_approved` for the intents accepted at
 that moment, and nothing else; one accepted later needs a new `/drain`.
 
+Stops that need no answer from you resume on their own: a blocker that has
+merged, a spec or live check whose gate you have since recorded, a closed
+session. A ready intent gets one `/deliver --dry-run` per drain, and another
+only after `main` moves.
+
 It ends when nothing can move, with `npm run inbox`: every intent that waits on
-you, why, and the words that move it. One message may answer several:
-"spec accepted 7, live check approved 4, /deliver 5". It never merges or
-rebases on its own, and it skips intents another person holds.
+you, why, and the words that move it. `npm run sessions` shows the same list
+under "Waiting on you". One message may answer several:
+"spec accepted 7, live check approved 4, /deliver 5". Words that name no id
+authorise nothing.
+
+It never merges or rebases on its own, and it skips intents another person
+holds. A branch left behind `main` by a merge shows in the inbox as
+`rebase <id>`, for you to ask for. The drain keeps no file of its own: a new
+coordinator session picks up with `/drain`, from each `metadata.yml`.
 
 ---
 
@@ -961,7 +994,7 @@ rebases on its own, and it skips intents another person holds.
 | Maintain | findings written as fix intents | scheduled evals or soak runs | a failure fires diagnosis | findings written back as intents |
 
 A level counts only when its trace exists:
-- **L2 requires a stamp.** Files a skill produced start with
+- **L2 requires a generated-by stamp.** Files a skill produced start with
   `<!-- generated-by: <project>/<skill>@<version> -->`. Keep the stamp when
   you edit such a file. The scan counts specs and plans made by `/spec` and
   `/build-plan` apart from hand-written ones.
@@ -1148,6 +1181,15 @@ the ceiling in `scripts/size-baseline.json` by at most 50.
 A commit arrived after the review that isn't the review, the metadata, the
 live-check evidence or a KonMari commit listed in `konmari.md`. Run a new review round.
 
+**`/spawn` or `/auto` refuses: "§N is held by …".**
+Another computer (or person) holds it. If you mean to take it over, push any
+unpushed work from that computer first, then ask for `npm run hold -- <id>` on
+this one. `-- --check` only reports.
+
+**The live check says `pass pending owner`.**
+The agent's steps passed; a step only you can do, or one whose look you judge,
+is still open. Do it from the page's instructions, then approve.
+
 **`/review` says `rework`, but the only error is an owed live check.**
 That one isn't rework: the live check is yours to approve. The review notes it
 and carries on.
@@ -1211,8 +1253,14 @@ projects created afterwards.
 - **Maintainer**: someone in `maintainers.yml`; may record any gate.
 - **Holder**: the `<handle>@<computer>` doing an intent's work.
 - **Inbox**: what waits on a maintainer, from `npm run inbox`.
-- **Stamp**: the `generated-by` line that marks a skill-produced file
-  (evidence for L2).
+- **Gate stamp**: the `<UTC time> [by-agent] <handle>@<computer>` value that
+  records a gate.
+- **Generated-by stamp**: the `generated-by` line that marks a skill-produced
+  file (evidence for L2).
+- **Live checker**: the `<name>-live-checker` agent that runs an owed live
+  check without seeing the diff.
+- **`elsewhere`**: an intent in progress on another computer, as `queue` and
+  `sessions` show it, from its pushed branch.
 - **Follow-up fix**: a fix intent whose `follows_up:` names the intent that
   caused the defect.
 - **Core code**: the paths in `CORE_CODE` whose changes need tests and
